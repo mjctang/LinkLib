@@ -1258,7 +1258,11 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_SIZE:
             layout();
+            rebuildHot();
+            InvalidateRect(hwnd, NULL, FALSE);
             return 0;
+        case WM_ERASEBKGND:
+            return 1;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC h = BeginPaint(hwnd, &ps);
@@ -1382,6 +1386,7 @@ int runApp(HINSTANCE hi) {
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = wndProc;
     wc.hInstance = hi;
     wc.hIcon = LoadIconW(NULL, MAKEINTRESOURCEW(32512));
