@@ -10,7 +10,7 @@ struct Book {
     int id;
     char title[64];
     char cat;
-    int state;      // 0 鍦ㄩ 1 鍊熷嚭 2 棰勭害 3 娉ㄩ攢
+    int state;      // 0 在馆 1 借出 2 预约 3 注销
     int cnt;
     int date;
 };
@@ -29,7 +29,7 @@ struct LogItem {
     char text[160];
 };
 
-int dateDays(int d);   // YYYYMMDD 杞垚杩炵画澶╂暟锛屾柟渚跨畻鍊熸湡
+int dateDays(int d);   // YYYYMMDD 转成连续天数，方便算借期
 
 class Store {
 public:
@@ -39,11 +39,12 @@ public:
     int head, freeHead, n, freeN;
     int lhead, lfree, ln;
     int logN;
-    int loadErr;    // 0 姝ｅ父 1 鏉℃暟涓嶇 2 鏍￠獙鍜屼笉绗?    int seg[MAXSEG], segN, segLen;
+    int loadErr;    // 0 正常 1 条数不符 2 校验和不符
+    int seg[MAXSEG], segN, segLen;
     bool idxOk;
     int order;
     bool desc;
-    int loanDays;   // 鍊熸湡澶╂暟锛岄粯璁?30
+    int loanDays;   // 借期天数，默认 30
     char path[260];
 
     void init(const char* csv);
