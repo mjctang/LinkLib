@@ -29,7 +29,7 @@ static bool leap(int y) {
     return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
 }
 
-// YYYYMMDD 杞繛缁ぉ鏁帮紝闂板勾鎸夋湀澶╂暟琛ワ紝鏃ユ湡闈炴硶杩斿洖 0
+// YYYYMMDD 转连续天数，闰年按月天数补，日期非法返回 0
 int dateDays(int d) {
     int y = d / 10000, m = (d / 100) % 100, day = d % 100;
     static const int md[13] = { 0,31,28,31,30,31,30,31,31,30,31,30,31 };
@@ -41,7 +41,8 @@ int dateDays(int d) {
     return n;
 }
 
-// 鎺掑簭姣旇緝锛氫富閿?+ 缂栧彿鍏滃簳锛屼繚璇佹棤閲嶅閿?static int cmpKey(const Book& a, const Book& b, int key) {
+// 排序比较：主键 + 编号兜底，保证无重复键
+static int cmpKey(const Book& a, const Book& b, int key) {
     int x, y;
     if (key == 1) { x = a.cnt; y = b.cnt; }
     else if (key == 2) { x = a.date; y = b.date; }
@@ -51,7 +52,8 @@ int dateDays(int d) {
     return 0;
 }
 
-// 娈甸琛ㄤ簩鍒嗭紝杩斿洖鏈€鍚庝竴涓?id <= 鐩爣鐨勬鍙?static int segFind(const Store& s, int id) {
+// 段首表二分，返回最后一个 id <= 目标的段号
+static int segFind(const Store& s, int id) {
     if (s.segN == 0) return -1;
     if (s.segN <= 8) {
         int best = -1;
@@ -70,7 +72,8 @@ int dateDays(int d) {
     return best;
 }
 
-// 鎵炬棣?seg[best] 鍦ㄩ摼涓婄殑鐪熷疄鍓嶉┍锛屾渶澶氳蛋涓€娈?static int segPrev(const Store& s, int best) {
+// 找段首 seg[best] 在链上的真实前驱，最多走一段
+static int segPrev(const Store& s, int best) {
     if (best <= 0) return NIL;
     int prev = s.seg[best - 1];
     int p = s.pool[prev].next;
@@ -78,7 +81,8 @@ int dateDays(int d) {
     return p == s.seg[best] ? prev : NIL;
 }
 
-// 鏂板鑺傜偣鍚庡閲忕淮鎶ゆ棣栬〃锛氭澶暱灏变粠涓棿瑁備竴娈?static void segInsert(Store& s, int p) {
+// 新增节点后增量维护段首表：段太长就从中间裂一段
+static void segInsert(Store& s, int p) {
     if (!s.idxOk) return;
     if (s.segN == 0) { s.seg[0] = p; s.segN = 1; return; }
     int best = 0;
@@ -99,7 +103,8 @@ int dateDays(int d) {
     }
 }
 
-// 鍒犻櫎鑺傜偣鍚庡閲忕淮鎶ゆ棣栬〃锛氭棣栬鍒犲氨鎹㈠叾鍚庣户锛屽苟鍘绘帀閲嶅悎娈?static void segErase(Store& s, int p, int nx) {
+// 删除节点后增量维护段首表：段首被删就换其后继，并去掉重合段
+static void segErase(Store& s, int p, int nx) {
     if (!s.idxOk || s.segN == 0) return;
     if (s.seg[0] == p) {
         if (nx == NIL) { s.segN = 0; return; }
@@ -121,7 +126,7 @@ int dateDays(int d) {
     }
 }
 
-// 鎸夌紪鍙锋壘鑺傜偣鍙婂叾鐪熷疄鍓嶉┍锛岀储寮曟湁鏁堟椂鍙煡鐩搁偦涓ゆ
+// 按编号找节点及其真实前驱，索引有效时只查相邻两段
 static int findPrevIdx(Store& s, int id, int& prev) {
     int p;
     if (s.order == 0 && s.idxOk && s.segN > 0) {
@@ -140,7 +145,7 @@ static int findPrevIdx(Store& s, int id, int& prev) {
     return NIL;
 }
 
-// 鍙尓涓€涓妭鐐瑰埌鏂板簭浣嶇疆锛屽叾浣欒妭鐐瑰拰 next 鍏崇郴涓嶅姩
+// 只挪一个节点到新序位置，其余节点和 next 关系不动
 static void moveNode(Store& s, int p, int key, bool down) {
     int* link = &s.head;
     while (*link != NIL && *link != p) link = &s.pool[*link].next;
@@ -177,7 +182,7 @@ static std::string lineOf(const Book& b) {
     return o.str();
 }
 
-// 鍊熼槄璁板綍璺熶功鐩斁鍚屼竴涓洰褰曪紝鏂囦欢鍚嶅浐瀹?loans.csv
+// 借阅记录跟书目放同一个目录，文件名固定 loans.csv
 static std::string loansPathOf(const char* csv) {
     std::string p(csv ? csv : "data/books.csv");
     size_t s = p.find_last_of("/\\");
@@ -233,11 +238,12 @@ void Store::init(const char* csv) {
     logN = 0;
     loadErr = 0;
     segN = 0;
-    segLen = 45;    // 绾?sqrt(2048)
+    segLen = 45;    // 约 sqrt(2048)
     idxOk = false;
     order = 0;
     desc = false;
-    loanDays = 30;  // 榛樿鍊熸湡 30 澶?    memset(path, 0, sizeof(path));
+    loanDays = 30;  // 默认借期 30 天
+    memset(path, 0, sizeof(path));
     strncpy(path, csv ? csv : "data/books.csv", 259);
 }
 
@@ -281,6 +287,9 @@ bool Store::load() {
     int got = 0, want = -1;
     long long sum = 0, chk = -1;
     while (std::getline(in, line)) {
+        if (line.size() >= 3 && (unsigned char)line[0] == 0xEF &&
+            (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
+            line.erase(0, 3);   // 兼容带 UTF-8 BOM 的 CSV
         if (!line.empty() && line[line.size() - 1] == '\r') line.erase(line.size() - 1);
         if (line.empty()) continue;
         if (line.compare(0, 5, "#CHK ") == 0) {
@@ -296,10 +305,10 @@ bool Store::load() {
     }
     if (want >= 0 && (want != got || chk != sum)) {
         loadErr = (want != got) ? 1 : 2;
-        return false;   // 鏍￠獙琛屼笉瀵瑰氨褰撳潖鏂囦欢
+        return false;   // 校验行不对就当坏文件
     }
     rebuildIdx();
-    addLog("杞藉叆鏁版嵁");
+    addLog("载入数据");
     return true;
 }
 
@@ -308,7 +317,7 @@ bool Store::save(const char* csv) {
     std::string tmp = std::string(f) + ".tmp";
     std::ofstream out(tmp.c_str(), std::ios::trunc);
     if (!out) return false;
-    out << "# id,title,cat,state,cnt,date\n";
+    out << "\xEF\xBB\xBF" << "# id,title,cat,state,cnt,date\n";
     long long sum = 0;
     int p = head;
     while (p != NIL) {
@@ -336,6 +345,9 @@ bool Store::loadLoans() {
     int got = 0, want = -1;
     long long sum = 0, chk = -1;
     while (std::getline(in, line)) {
+        if (line.size() >= 3 && (unsigned char)line[0] == 0xEF &&
+            (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
+            line.erase(0, 3);   // 兼容带 UTF-8 BOM 的 CSV
         if (!line.empty() && line[line.size() - 1] == '\r') line.erase(line.size() - 1);
         if (line.empty()) continue;
         if (line.compare(0, 5, "#CHK ") == 0) {
@@ -432,14 +444,14 @@ int Store::add(const Book& b) {
         if (pool[p].b.id == b.id) { give(t); return -1; }
         if (indexed && pool[p].b.id > b.id) break;
         int c = cmp(b, pool[p].b, order);
-        // 閾句笂杩欎釜鑺傜偣璇ユ帓鍦?b 鍓嶉潰鎵嶇户缁線鍚庢壘
+        // 链上这个节点该排在 b 前面才继续往后找
         bool go = desc ? c < 0 : c > 0;
         if (!go) break;
         prev = p;
         link = &pool[p].next;
         p = pool[p].next;
     }
-    // 鍏堣繛鍚庢柇
+    // 先连后断
     pool[t].next = *link;
     *link = t;
     ++n;
@@ -454,7 +466,8 @@ int Store::del(int id) {
     int prev = NIL;
     int p = findPrevIdx(*this, id, prev);
     if (p == NIL) return 0;
-    if (pool[p].b.state == 1) return -1;    // 鍊熷嚭鍘荤殑涓嶈兘鍒?    int nx = pool[p].next;
+    if (pool[p].b.state == 1) return -1;    // 借出去的不能删
+    int nx = pool[p].next;
     if (prev == NIL) head = nx;
     else pool[prev].next = nx;
     give(p);
@@ -504,7 +517,8 @@ void Store::sortBy(int key, bool down) {
 }
 
 int Store::lend(int sid, int bid, int date) {
-    if (hasOverdue(sid, date)) return -5;   // 鏈夐€炬湡鏈繕锛屽厛杩樻竻鎵嶈兘鍐嶅€?    int p = find(bid);
+    if (hasOverdue(sid, date)) return -5;   // 有逾期未还，先还清才能再借
+    int p = find(bid);
     if (p == NIL) return -1;
     if (pool[p].b.state != 0) return -2;
     int* link = &lhead;
@@ -551,7 +565,7 @@ int Store::loanOf(int bid) {
     return NIL;
 }
 
-// 鍗曟潯鏈繕璁板綍瓒呰繃鍊熸湡鐨勫ぉ鏁帮紝0 琛ㄧず娌￠€炬湡鎴栧凡褰掕繕
+// 单条未还记录超过借期的天数，0 表示没逾期或已归还
 int Store::overdueDays(int q, int today) {
     if (q < 0 || q >= MAXLOAN || loans[q].back != 0) return 0;
     int a = dateDays(loans[q].out), b = dateDays(today);
@@ -560,7 +574,7 @@ int Store::overdueDays(int q, int today) {
     return d > 0 ? d : 0;
 }
 
-// 鍊熼摼鎸夊鍙峰崌搴忥紝鎵惧埌璇ュ鍙峰氨鑳芥彁鍓嶅仠
+// 借链按学号升序，找到该学号就能提前停
 bool Store::hasOverdue(int sid, int today) {
     int q = lhead;
     while (q != NIL && loans[q].sid <= sid) {
@@ -579,7 +593,7 @@ int Store::overdueList(int outQ[], int cap, int today) {
     return k;
 }
 
-// 鏈€杩?cap 涓湀鍊熷嚭閲忥紝ym[] 浠庤繎鍒拌繙锛寁al[] 瀵瑰簲鏉℃暟
+// 最近 cap 个月借出量，ym[] 从近到远，val[] 对应条数
 int Store::monthWindow(int ym[], int val[], int cap, int today) {
     int k = 0, y = today / 10000, m = (today / 100) % 100;
     if (y < 1900 || m < 1 || m > 12 || cap <= 0) return 0;
