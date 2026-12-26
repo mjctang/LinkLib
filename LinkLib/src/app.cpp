@@ -979,6 +979,39 @@ void redraw() {
     InvalidateRect(a.hwnd, NULL, TRUE);
 }
 
+bool validSid(const char* s) {
+    if (!s) return false;
+    int n = (int)strlen(s);
+    if (n < 4 || n > 12) return false;
+    if (s[0] == '0') return false;
+    for (int i = 0; i < n; ++i)
+        if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+}
+
+bool validDate(const char* s) {
+    if (!s || (int)strlen(s) != 8) return false;
+    for (int i = 0; i < 8; ++i)
+        if (s[i] < '0' || s[i] > '9') return false;
+    int y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+    int m = (s[4]-'0')*10 + (s[5]-'0');
+    int d = (s[6]-'0')*10 + (s[7]-'0');
+    if (y < 1900 || y > 2100) return false;
+    if (m < 1 || m > 12) return false;
+    static const int md[12] = { 31,28,31,30,31,30,31,31,30,31,30,31 };
+    int lim = md[m - 1];
+    bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    if (m == 2 && leap) lim = 29;
+    return d >= 1 && d <= lim;
+}
+
+bool validPosInt(const char* s) {
+    if (!s || !s[0]) return false;
+    for (int i = 0; s[i]; ++i)
+        if (s[i] < '0' || s[i] > '9') return false;
+    return atoi(s) > 0;
+}
+
 int nextId() {
     int mx = 1000000, p = a.db.head;
     while (p != NIL) {
@@ -1025,6 +1058,8 @@ void doNew() {
     Field f[6];
     makeFields(f, 0);
     if (!showForm("新增图书", f, 6)) return;
+    if (!validPosInt(f[0].value)) { msg("编号不合法"); return; }
+    if (!validDate(f[5].value))   { msg("入库日期不合法：应为 YYYYMMDD"); return; }
     Book b;
     fieldsToBook(f, b);
     if (b.title[0] == 0) { msg("书名不能为空"); return; }
@@ -1044,6 +1079,8 @@ void doEdit() {
     Field f[6];
     makeFields(f, &old);
     if (!showForm("编辑图书", f, 6)) return;
+    if (!validPosInt(f[0].value)) { msg("编号不合法"); return; }
+    if (!validDate(f[5].value))   { msg("入库日期不合法：应为 YYYYMMDD"); return; }
     Book b;
     fieldsToBook(f, b);
     if (b.title[0] == 0) { msg("书名不能为空"); return; }
@@ -1076,6 +1113,9 @@ void doLend() {
     if (a.sel != NIL && a.sel >= 0 && a.sel < MAXN)
         snprintf(f[1].value, 128, "%d", a.db.pool[a.sel].b.id);
     if (!showForm("登记借出", f, 3)) return;
+    if (!validSid(f[0].value))     { msg("学号不合法：应为 4~12 位数字且不以 0 开头"); return; }
+    if (!validPosInt(f[1].value))  { msg("书号不合法"); return; }
+    if (!validDate(f[2].value))    { msg("借出日期不合法：应为 YYYYMMDD 的公历日期"); return; }
     int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
     int r = a.db.lend(sid, bid, d);
     if (r < 0) {
@@ -1104,6 +1144,9 @@ void doReturn() {
         if (q != NIL) snprintf(f[0].value, 128, "%d", a.db.loans[q].sid);
     }
     if (!showForm("登记归还", f, 3)) return;
+    if (!validSid(f[0].value))     { msg("学号不合法"); return; }
+    if (!validPosInt(f[1].value))  { msg("书号不合法"); return; }
+    if (!validDate(f[2].value))    { msg("归还日期不合法：应为 YYYYMMDD"); return; }
     int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
     if (!a.db.giveBack(sid, bid, d)) { msg("没找到未归还的记录，检查学号和书号"); return; }
     std::ostringstream o;
