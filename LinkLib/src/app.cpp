@@ -19,6 +19,7 @@ enum {
     ID_RELOAD, ID_SAVE, ID_CHECK, ID_CLEARLOG, ID_THEME, ID_CMDS,
     ID_SEG_UP, ID_SEG_DOWN, ID_LOAN_NEW, ID_LOAN_BACK,
     ID_HELP_NEW, ID_HELP_CMDS, ID_SET_THEME,
+    ID_DAYS_DOWN, ID_DAYS_UP,
     ID_ROW = 600
 };
 
@@ -40,7 +41,7 @@ struct App {
     bool dark;
     char filter[128];
     HFONT f12, f14, f16, f22, fb14, mono;
-    COLORREF bg, card, line, txt, dim, accent, side, sideSel, soft;
+    COLORREF bg, card, line, txt, dim, accent, side, sideSel, soft, warn;
     Hot hot[160];
     int hotN;
 } a;
@@ -95,13 +96,13 @@ void colors() {
         a.line = RGB(52, 59, 71); a.txt = RGB(230, 234, 242);
         a.dim = RGB(140, 150, 166); a.accent = RGB(76, 130, 255);
         a.side = RGB(27, 31, 38); a.sideSel = RGB(43, 54, 80);
-        a.soft = RGB(40, 46, 56);
+        a.soft = RGB(40, 46, 56); a.warn = RGB(255, 122, 122);
     } else {
         a.bg = RGB(244, 246, 250); a.card = RGB(255, 255, 255);
         a.line = RGB(225, 231, 240); a.txt = RGB(27, 36, 48);
         a.dim = RGB(122, 134, 153); a.accent = RGB(47, 111, 237);
         a.side = RGB(255, 255, 255); a.sideSel = RGB(232, 239, 253);
-        a.soft = RGB(240, 243, 249);
+        a.soft = RGB(240, 243, 249); a.warn = RGB(196, 52, 52);
     }
 }
 
@@ -180,6 +181,12 @@ R content() {
 }
 
 // ---------- 数据辅助 ----------
+
+int sysToday() {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    return st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+}
 
 void logLine(const std::string& s) {
     a.db.addLog(s.c_str());
@@ -339,8 +346,8 @@ void rebuildHot() {
             addHot({ c.x, c.y, 108, 32 }, ID_LOAN_NEW);
             addHot({ c.x + 118, c.y, 108, 32 }, ID_LOAN_BACK);
             addHot({ c.x + c.w - 92, c.y, 84, 30 }, ID_EXPORT);
-            for (int i = 0; i < 16 && gLoanList.y + 34 + i * 28 < gLoanList.y + gLoanList.h - 8; ++i)
-                addHot({ gLoanList.x, gLoanList.y + 34 + i * 28, gLoanList.w, 28 }, ID_ROW + i);
+            for (int i = 0; i < 16 && gLoanList.y + 78 + i * 28 < gLoanList.y + gLoanList.h - 8; ++i)
+                addHot({ gLoanList.x, gLoanList.y + 78 + i * 28, gLoanList.w, 28 }, ID_ROW + i);
             break;
         case 4:
             addHot({ c.x + c.w - 92, c.y, 84, 30 }, ID_CLEARLOG);
@@ -349,10 +356,12 @@ void rebuildHot() {
             addHot({ c.x + 18, c.y + 76, 160, 30 }, ID_SET_THEME);
             addHot({ c.x + 18, c.y + 128, 34, 30 }, ID_SEG_DOWN);
             addHot({ c.x + 58, c.y + 128, 34, 30 }, ID_SEG_UP);
-            addHot({ c.x + 18, c.y + 190, 130, 32 }, ID_RELOAD);
-            addHot({ c.x + 156, c.y + 190, 130, 32 }, ID_SAVE);
-            addHot({ c.x + 294, c.y + 190, 130, 32 }, ID_EXPORT);
-            addHot({ c.x + 432, c.y + 190, 130, 32 }, ID_CHECK);
+            addHot({ c.x + 18, c.y + 178, 34, 30 }, ID_DAYS_DOWN);
+            addHot({ c.x + 58, c.y + 178, 34, 30 }, ID_DAYS_UP);
+            addHot({ c.x + 18, c.y + 250, 130, 32 }, ID_RELOAD);
+            addHot({ c.x + 156, c.y + 250, 130, 32 }, ID_SAVE);
+            addHot({ c.x + 294, c.y + 250, 130, 32 }, ID_EXPORT);
+            addHot({ c.x + 432, c.y + 250, 130, 32 }, ID_CHECK);
             break;
         case 6:
             addHot({ c.x + 18, c.y + 150, 130, 32 }, ID_HELP_NEW);
@@ -424,11 +433,14 @@ void drawHome(HDC h) {
     long long sum; int mx, mn;
     stats(cat, st, sum, mx, mn);
     int gap = 10, kw = (c.w - gap * 4) / 5;
-    std::ostringstream used;
+    int ovTmp[64];
+    int ovN = a.db.overdueList(ovTmp, 64, sysToday());
+    std::ostringstream used, ovSub;
     used << a.db.n << "/" << MAXN;
+    ovSub << "逾期 " << ovN << " 本";
     kpi(h, { c.x, c.y, kw, 92 }, "馆藏总数", num(a.db.n), "单链表节点数", true);
     kpi(h, { c.x + (kw + gap), c.y, kw, 92 }, "在馆", num(st[0]), "可直接借出");
-    kpi(h, { c.x + (kw + gap) * 2, c.y, kw, 92 }, "借出", num(st[1]), "含未归还记录");
+    kpi(h, { c.x + (kw + gap) * 2, c.y, kw, 92 }, "借出", num(st[1]), ovSub.str(), ovN > 0);
     kpi(h, { c.x + (kw + gap) * 3, c.y, kw, 92 }, "注销", num(st[3]), "保留供审计");
     kpi(h, { c.x + (kw + gap) * 4, c.y, kw, 92 }, "节点池", used.str(), "空闲 " + num(a.db.freeN));
 
@@ -535,7 +547,7 @@ void drawLoans(HDC h) {
     btn(h, ID_EXPORT, "导出 CSV");
     card(h, gLoanList, "借还记录", "LOANS");
     const char* head[5] = { "学号", "书号", "借出日期", "归还日期", "状态" };
-    int cw[5] = { 100, 100, 110, 110, 80 };
+    int cw[5] = { 100, 100, 110, 110, 110 };
     int x = gLoanList.x + 14;
     for (int i = 0; i < 5; ++i) {
         text(h, x, gLoanList.y + 52, cw[i], 18, head[i], a.dim, a.f12);
@@ -544,6 +556,7 @@ void drawLoans(HDC h) {
     rect(h, { gLoanList.x + 14, gLoanList.y + 74, gLoanList.w - 28, 1 }, a.line);
 
     int shown[16], k = 0, q = a.db.lhead;
+    int td = sysToday();
     while (q != NIL && k < 16) { shown[k++] = q; q = a.db.loans[q].next; }
     for (int i = 0; i < k; ++i) {
         R r = hotRect(ID_ROW + i);
@@ -551,15 +564,18 @@ void drawLoans(HDC h) {
         int t = shown[i];
         if (t == a.selLoan) box(h, r, a.sideSel, a.sideSel);
         else if (a.hover == ID_ROW + i) box(h, r, a.soft, a.soft);
+        int od = a.db.overdueDays(t, td);
         std::string f[5] = {
             num(a.db.loans[t].sid), num(a.db.loans[t].bid), num(a.db.loans[t].out),
             a.db.loans[t].back ? num(a.db.loans[t].back) : "—",
-            a.db.loans[t].back ? "已归还" : "借出中"
+            a.db.loans[t].back ? "已归还" : (od ? "逾期 " + num(od) + " 天" : "借出中")
         };
         x = r.x + 14;
         for (int c = 0; c < 5; ++c) {
-            text(h, x, r.y, cw[c], r.h, f[c].c_str(),
-                 c == 4 && !a.db.loans[t].back ? a.accent : a.txt, a.f12);
+            COLORREF col = a.txt;
+            if (c == 4 && od) col = a.warn;
+            else if (c == 4 && !a.db.loans[t].back) col = a.accent;
+            text(h, x, r.y, cw[c], r.h, f[c].c_str(), col, a.f12);
             x += cw[c];
         }
     }
@@ -572,13 +588,15 @@ void drawLoans(HDC h) {
         "   借阅次数 +1，记录挂到第二条链表。",
         "3. 选一行再点「归还选中」即可归还。",
         "",
-        "借出去的书不能删除，也不能重复借出；",
-        "归还后状态回到「在馆」。",
+        "借期默认 30 天（设置页可改），超期未还",
+        "会标红显示「逾期 N 天」。",
+        "有逾期未还的学号暂时不能继续借书，",
+        "把所有逾期图书归还后自动恢复借阅。",
         "",
         "借阅记录按学号升序链接，与图书主链",
         "通过书号关联。"
     };
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < (int)(sizeof(tips) / sizeof(tips[0])); ++i)
         text(h, gLoanSide.x + 16, gLoanSide.y + 58 + i * 24, gLoanSide.w - 32, 22,
              tips[i], a.dim, a.f14);
 }
@@ -588,28 +606,94 @@ void drawStats(HDC h) {
     int cat[6], st[4];
     long long sum; int mx, mn;
     stats(cat, st, sum, mx, mn);
+    int td = sysToday();
+    int ovList[64];
+    int ovN = a.db.overdueList(ovList, 64, td);
     int gap = 10, kw = (c.w - gap * 4) / 5;
+    char rbuf[32];
+    snprintf(rbuf, sizeof(rbuf), "%.1f%%", a.db.n ? (double)st[0] * 100 / a.db.n : 0.0);
     std::ostringstream rate;
-    rate << (a.db.n ? (double)st[0] * 100 / a.db.n : 0) << "%";
+    rate << rbuf;
     kpi(h, { c.x, c.y, kw, 92 }, "总借阅次数", num(sum), "全部图书累加", true);
     kpi(h, { c.x + kw + gap, c.y, kw, 92 }, "平均借阅", num(a.db.n ? sum / a.db.n : 0), "每册");
     kpi(h, { c.x + (kw + gap) * 2, c.y, kw, 92 }, "最高 / 最低",
         num(mx < 0 ? 0 : mx) + " / " + num(mn), "单册借阅次数");
     kpi(h, { c.x + (kw + gap) * 3, c.y, kw, 92 }, "在馆率", rate.str(), "在馆 / 总数");
-    kpi(h, { c.x + (kw + gap) * 4, c.y, kw, 92 }, "分段索引", num(a.db.segN), "段长 " + num(a.db.segLen));
+    kpi(h, { c.x + (kw + gap) * 4, c.y, kw, 92 }, "逾期未还", num(ovN),
+        "借期 " + num(a.db.loanDays) + " 天", ovN > 0);
 
     int y = c.y + 104, hh = c.h - 104;
-    int lw = (int)(c.w * 0.5) - 5;
-    R l = { c.x, y, lw, hh }, r = { c.x + lw + 10, y, c.w - lw - 10, hh };
-    card(h, l, "分类分布", "CATEGORY");
-    for (int i = 0; i < 6; ++i) bar(h, l.x + 16, l.y + 60 + i * 30, l.w - 32, CATS[i], cat[i], a.db.n);
-    text(h, l.x + 16, l.y + hh - 44, l.w - 32, 24,
-         "排序、修改、删除都会实时反映到这张报表。", a.dim, a.f12);
+    int hw = (hh - gap) / 2;
+    int half = (c.w - gap) / 2;
+    R lt = { c.x, y, half, hw };
+    R rt = { c.x + half + gap, y, c.w - half - gap, hw };
+    R lb = { c.x, y + hw + gap, half, hh - hw - gap };
+    R rb = { c.x + half + gap, y + hw + gap, c.w - half - gap, hh - hw - gap };
 
-    card(h, r, "状态分布", "STATUS");
-    for (int i = 0; i < 4; ++i) bar(h, r.x + 16, r.y + 60 + i * 30, r.w - 32, STATES[i], st[i], a.db.n);
-    text(h, r.x + 16, r.y + hh - 44, r.w - 32, 24,
-         "双击书目里的行可以直接改状态。", a.dim, a.f12);
+    card(h, lt, "分类分布", "CATEGORY");
+    for (int i = 0; i < 6; ++i)
+        bar(h, lt.x + 16, lt.y + 60 + i * 28, lt.w - 32, CATS[i], cat[i], a.db.n);
+
+    card(h, rt, "近 6 个月借出量", "MONTH WINDOW");
+    int ym[6], mv[6];
+    int mc = a.db.monthWindow(ym, mv, 6, td);
+    int mxv = 1;
+    for (int i = 0; i < mc; ++i) if (mv[i] > mxv) mxv = mv[i];
+    int baseY = rt.y + rt.h - 38;
+    int maxBarH = rt.h - 98;
+    if (maxBarH < 36) maxBarH = 36;
+    int slot = (rt.w - 32) / (mc > 0 ? mc : 1);
+    int bw = slot * 2 / 3;
+    if (bw < 12) bw = 12;
+    rect(h, { rt.x + 16, baseY, rt.w - 32, 1 }, a.line);
+    for (int i = 0; i < mc; ++i) {
+        int idx = mc - 1 - i;   // 左旧右新
+        int x = rt.x + 16 + i * slot;
+        int bh = (int)((double)mv[idx] / mxv * maxBarH);
+        if (mv[idx] > 0 && bh < 3) bh = 3;
+        if (bh > 0) rect(h, { x + (slot - bw) / 2, baseY - bh, bw, bh }, a.accent);
+        std::ostringstream mlabel, vlabel;
+        mlabel << ym[idx] % 100 << "月";
+        vlabel << mv[idx];
+        text(h, x, baseY + 4, slot, 18, mlabel.str().c_str(), a.dim, a.f12,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        text(h, x, baseY - bh - 20, slot, 18, vlabel.str().c_str(), a.txt, a.f12,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
+    card(h, lb, "状态分布", "STATUS");
+    for (int i = 0; i < 4; ++i)
+        bar(h, lb.x + 16, lb.y + 58 + i * 28, lb.w - 32, STATES[i], st[i], a.db.n);
+    text(h, lb.x + 16, lb.y + lb.h - 30, lb.w - 32, 20,
+         ("累计借阅记录 " + num(a.db.ln) + " 条（含已归还）").c_str(), a.dim, a.f12);
+
+    card(h, rb, "逾期未还清单", "OVERDUE");
+    int rows = (rb.h - 84) / 24;
+    if (rows > 8) rows = 8;
+    if (rows < 1) rows = 1;
+    if (!ovN) {
+        text(h, rb.x + 16, rb.y + 62, rb.w - 32, 24,
+             "目前没有逾期未还记录", a.dim, a.f14);
+    } else {
+        int cx[4] = { 16, 96, 176, 286 };
+        const char* hd[4] = { "学号", "书号", "借出日期", "逾期" };
+        for (int k = 0; k < 4; ++k)
+            text(h, rb.x + cx[k], rb.y + 56, 100, 18, hd[k], a.dim, a.f12);
+        rect(h, { rb.x + 16, rb.y + 76, rb.w - 32, 1 }, a.line);
+        for (int i = 0; i < rows && i < ovN; ++i) {
+            int q = ovList[i];
+            std::string f[4] = {
+                num(a.db.loans[q].sid), num(a.db.loans[q].bid),
+                num(a.db.loans[q].out), "+" + num(a.db.overdueDays(q, td)) + " 天"
+            };
+            for (int k = 0; k < 4; ++k)
+                text(h, rb.x + cx[k], rb.y + 82 + i * 24, 100, 22, f[k].c_str(), a.warn, a.f12);
+        }
+        if (ovN > rows) {
+            text(h, rb.x + 16, rb.y + rb.h - 26, rb.w - 32, 20,
+                 ("还有 " + num(ovN - rows) + " 条…").c_str(), a.dim, a.f12);
+        }
+    }
 }
 
 void drawLogs(HDC h) {
@@ -641,9 +725,14 @@ void drawSettings(HDC h) {
     o << "每 " << a.db.segLen << " 个节点一段，当前 " << a.db.segN << " 段"
       << (a.db.idxOk ? "（有效）" : "（失效）");
     text(h, c.x + 104, c.y + 128, 400, 30, o.str().c_str(), a.dim, a.f14);
+    text(h, c.x + 18, c.y + 156, 120, 24, "借期天数", a.txt, a.f14);
+    btn(h, ID_DAYS_DOWN, "−");
+    btn(h, ID_DAYS_UP, "＋");
+    text(h, c.x + 104, c.y + 178, 400, 30,
+         ("允许借 " + num(a.db.loanDays) + " 天，超期未还禁止继续借书").c_str(), a.dim, a.f14);
     std::ostringstream f;
     f << "数据文件：" << a.db.path;
-    text(h, c.x + 18, c.y + 164, c.w - 36, 22, f.str().c_str(), a.dim, a.f12);
+    text(h, c.x + 18, c.y + 224, c.w - 36, 22, f.str().c_str(), a.dim, a.f12);
     btn(h, ID_RELOAD, "重新载入");
     btn(h, ID_SAVE, "立即保存");
     btn(h, ID_EXPORT, "导出 CSV");
@@ -657,7 +746,7 @@ void drawSettings(HDC h) {
         "下次打开时按编号重新串成单链表。"
     };
     for (int i = 0; i < 5; ++i)
-        text(h, c.x + 18, c.y + 244 + i * 24, c.w - 36, 22, tip[i], a.dim, a.f14);
+        text(h, c.x + 18, c.y + 304 + i * 24, c.w - 36, 22, tip[i], a.dim, a.f14);
 }
 
 void drawHelp(HDC h) {
@@ -692,10 +781,13 @@ void drawHelp(HDC h) {
         "数据是游标式单链表：pool 数组存节点，next 存下一个下标，",
         "head 是主链头，freeHead 是空闲链头；删除的节点回收复用。",
         "书目页表格最后两列就是节点游标和 next，方便讲解指针变化。",
+        "分段索引默认每段 45 个节点，增删时自动维护；自检还会核对段首递增。",
+        "借期默认 30 天（设置页可调）；有逾期未还的学号不能再借书，",
+        "还清所有逾期图书后自动恢复借阅。统计页看月度借出量与逾期清单。",
         "",
         "所有操作都会写进 data/ops.log，退出时自动保存书目到 data/books.csv。"
     };
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); ++i)
         text(h, r.x + 18, r.y + 56 + i * 26, r.w - 36, 24, keys[i],
              i < 6 ? a.txt : a.dim, i < 6 ? a.mono : a.f14);
 }
@@ -757,6 +849,19 @@ void closeForm(bool ok) {
     DestroyWindow(fm.hwnd);
 }
 
+// 表单控件共用一个画刷，随主题重建，避免每次回调都泄漏一个 GDI 对象
+static HBRUSH formBrush = NULL;
+static COLORREF formBrushColor = CLR_INVALID;
+
+static HBRUSH getFormBrush() {
+    if (formBrushColor != a.card) {
+        if (formBrush) DeleteObject(formBrush);
+        formBrush = CreateSolidBrush(a.card);
+        formBrushColor = a.card;
+    }
+    return formBrush;
+}
+
 LRESULT CALLBACK formProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_PAINT: {
@@ -783,7 +888,7 @@ LRESULT CALLBACK formProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             HDC h = (HDC)wp;
             SetBkColor(h, a.card);
             SetTextColor(h, a.txt);
-            return (LRESULT)CreateSolidBrush(a.card);   // 每次新建会有泄漏，量很小
+            return (LRESULT)getFormBrush();
         }
         case WM_LBUTTONUP: {
             int x = LOWORD(lp), y = HIWORD(lp);
@@ -979,39 +1084,6 @@ void redraw() {
     InvalidateRect(a.hwnd, NULL, TRUE);
 }
 
-bool validSid(const char* s) {
-    if (!s) return false;
-    int n = (int)strlen(s);
-    if (n < 4 || n > 12) return false;
-    if (s[0] == '0') return false;
-    for (int i = 0; i < n; ++i)
-        if (s[i] < '0' || s[i] > '9') return false;
-    return true;
-}
-
-bool validDate(const char* s) {
-    if (!s || (int)strlen(s) != 8) return false;
-    for (int i = 0; i < 8; ++i)
-        if (s[i] < '0' || s[i] > '9') return false;
-    int y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
-    int m = (s[4]-'0')*10 + (s[5]-'0');
-    int d = (s[6]-'0')*10 + (s[7]-'0');
-    if (y < 1900 || y > 2100) return false;
-    if (m < 1 || m > 12) return false;
-    static const int md[12] = { 31,28,31,30,31,30,31,31,30,31,30,31 };
-    int lim = md[m - 1];
-    bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
-    if (m == 2 && leap) lim = 29;
-    return d >= 1 && d <= lim;
-}
-
-bool validPosInt(const char* s) {
-    if (!s || !s[0]) return false;
-    for (int i = 0; s[i]; ++i)
-        if (s[i] < '0' || s[i] > '9') return false;
-    return atoi(s) > 0;
-}
-
 int nextId() {
     int mx = 1000000, p = a.db.head;
     while (p != NIL) {
@@ -1041,6 +1113,36 @@ void makeFields(Field* f, const Book* b) {
     }
 }
 
+// 表单校验：只认纯数字，免得 atoi 把字母当成 0 存进去
+bool digitsOnly(const char* s, int minLen, int maxLen) {
+    if (!s) return false;
+    int n = (int)strlen(s);
+    if (n < minLen || n > maxLen) return false;
+    for (int i = 0; i < n; ++i)
+        if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+}
+
+bool validId(const char* s) {
+    return digitsOnly(s, 1, 9) && atoi(s) > 0;
+}
+
+bool validDate(const char* s) {
+    if (!digitsOnly(s, 8, 8)) return false;
+    int y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+    int m = (s[4]-'0')*10 + (s[5]-'0');
+    int d = (s[6]-'0')*10 + (s[7]-'0');
+    static const int md[13] = { 0,31,28,31,30,31,30,31,31,30,31,30,31 };
+    if (y < 2000 || y > 2100 || m < 1 || m > 12) return false;
+    int maxd = md[m];
+    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) maxd = 29;
+    return d >= 1 && d <= maxd;
+}
+
+bool validCount(const char* s) {
+    return digitsOnly(s, 1, 6) && atoi(s) >= 0 && atoi(s) <= 100000;
+}
+
 void fieldsToBook(Field* f, Book& b) {
     memset(&b, 0, sizeof(b));
     b.id = atoi(f[0].value);
@@ -1058,13 +1160,14 @@ void doNew() {
     Field f[6];
     makeFields(f, 0);
     if (!showForm("新增图书", f, 6)) return;
-    if (!validPosInt(f[0].value)) { msg("编号不合法"); return; }
-    if (!validDate(f[5].value))   { msg("入库日期不合法：应为 YYYYMMDD"); return; }
     Book b;
     fieldsToBook(f, b);
     if (b.title[0] == 0) { msg("书名不能为空"); return; }
+    if (!validId(f[0].value)) { msg("编号要填 1~9 位正整数"); return; }
+    if (!validCount(f[4].value)) { msg("借阅次数要填 0~100000 的整数"); return; }
+    if (!validDate(f[5].value)) { msg("入库日期写成 YYYYMMDD，例如 20261225"); return; }
     int r = a.db.add(b);
-    if (r < 0) { msg(r == -1 ? "编号已存在或无效" : "节点池满了"); return; }
+    if (r < 0) { msg(r == -1 ? "编号已存在，请换一个" : "节点池满了，先删几本再试"); return; }
     std::ostringstream o;
     o << "新增《" << b.title << "》 #" << b.id;
     logLine(o.str());
@@ -1079,12 +1182,13 @@ void doEdit() {
     Field f[6];
     makeFields(f, &old);
     if (!showForm("编辑图书", f, 6)) return;
-    if (!validPosInt(f[0].value)) { msg("编号不合法"); return; }
-    if (!validDate(f[5].value))   { msg("入库日期不合法：应为 YYYYMMDD"); return; }
     Book b;
     fieldsToBook(f, b);
     if (b.title[0] == 0) { msg("书名不能为空"); return; }
-    if (!a.db.edit(old.id, b)) { msg("保存失败：编号重复或书已不存在"); return; }
+    if (!validId(f[0].value)) { msg("编号要填 1~9 位正整数"); return; }
+    if (!validCount(f[4].value)) { msg("借阅次数要填 0~100000 的整数"); return; }
+    if (!validDate(f[5].value)) { msg("入库日期写成 YYYYMMDD，例如 20261225"); return; }
+    if (!a.db.edit(old.id, b)) { msg("保存失败：编号已被别的书占用"); return; }
     logLine("修改 #" + num(b.id));
     redraw();
 }
@@ -1101,7 +1205,7 @@ void doDel() {
         a.sel = NIL;
         redraw();
     } else {
-        msg(r == -1 ? "这本书借出中，先归还再删" : "没找到这本书");
+        msg(r == -1 ? "这本书当前是「借出」状态，请先登记归还再删除" : "没找到这本书，可能已被删除");
     }
 }
 
@@ -1113,11 +1217,23 @@ void doLend() {
     if (a.sel != NIL && a.sel >= 0 && a.sel < MAXN)
         snprintf(f[1].value, 128, "%d", a.db.pool[a.sel].b.id);
     if (!showForm("登记借出", f, 3)) return;
-    if (!validSid(f[0].value))     { msg("学号不合法：应为 4~12 位数字且不以 0 开头"); return; }
-    if (!validPosInt(f[1].value))  { msg("书号不合法"); return; }
-    if (!validDate(f[2].value))    { msg("借出日期不合法：应为 YYYYMMDD 的公历日期"); return; }
+    if (!validId(f[0].value) || !validId(f[1].value)) { msg("学号和书号都要填正整数"); return; }
+    if (!validDate(f[2].value)) { msg("借出日期写成 YYYYMMDD，例如 20261225"); return; }
     int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
     int r = a.db.lend(sid, bid, d);
+    if (r == -5) {
+        int q[64];
+        int k = a.db.overdueList(q, 64, d);
+        int mine = 0;
+        for (int i = 0; i < k; ++i)
+            if (a.db.loans[q[i]].sid == sid) ++mine;
+        std::ostringstream o;
+        o << "学号 " << sid << " 目前无法继续借书：\n"
+          << "有 " << mine << " 本逾期未还（借期 " << a.db.loanDays << " 天）。\n"
+          << "请先归还全部逾期图书，归还后才能重新借阅。";
+        MessageBoxW(a.hwnd, toW(o.str().c_str()).c_str(), L"无法借书", MB_OK | MB_ICONWARNING);
+        return;
+    }
     if (r < 0) {
         const char* e[] = { "没有这本书", "这本书当前不可借出（需状态为在馆）",
                             "同一本书已借给该学生", "借阅池满了" };
@@ -1144,9 +1260,8 @@ void doReturn() {
         if (q != NIL) snprintf(f[0].value, 128, "%d", a.db.loans[q].sid);
     }
     if (!showForm("登记归还", f, 3)) return;
-    if (!validSid(f[0].value))     { msg("学号不合法"); return; }
-    if (!validPosInt(f[1].value))  { msg("书号不合法"); return; }
-    if (!validDate(f[2].value))    { msg("归还日期不合法：应为 YYYYMMDD"); return; }
+    if (!validId(f[0].value) || !validId(f[1].value)) { msg("学号和书号都要填正整数"); return; }
+    if (!validDate(f[2].value)) { msg("归还日期写成 YYYYMMDD，例如 20261225"); return; }
     int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
     if (!a.db.giveBack(sid, bid, d)) { msg("没找到未归还的记录，检查学号和书号"); return; }
     std::ostringstream o;
@@ -1175,30 +1290,39 @@ void doExport() {
         logLine("导出到 " + p);
         msg("导出成功");
     } else {
-        msg("导出失败：路径不可写");
+        msg("导出失败：路径不可写或文件正被别的程序占用");
     }
+}
+
+std::string loadFailText() {
+    if (a.db.loadErr == 1) return "数据文件条数对不上 #CHK，已载入能解析的行";
+    if (a.db.loadErr == 2) return "数据文件编号之和对不上 #CHK，已载入能解析的行";
+    return "数据文件校验失败，只载入了能解析的行";
 }
 
 void doReload() {
     if (!ask("重新载入会丢弃未保存的修改，继续？")) return;
-    bool ok;
+    bool ok, lok;
     {
         char path[260];
         memcpy(path, a.db.path, sizeof(path));
         a.db.init(path);
         ok = a.db.load();
+        lok = a.db.loadLoans();
     }
     loadOps();
     a.sel = NIL;
     a.selLoan = NIL;
     redraw();
-    msg(ok ? "载入完成" : "数据文件校验失败，只载入了能解析的行");
+    if (!ok) msg(loadFailText().c_str());
+    else msg(lok ? "载入完成" : "借阅记录校验失败，借链已清空");
 }
 
 void doCheck() {
     bool ok = a.db.check();
     logLine(ok ? "自检通过" : "自检失败");
-    msg(ok ? "自检通过：主链无环、节点守恒、编号与索引都正常" : "自检失败：链表或索引异常");
+    msg(ok ? "自检通过：主链无环、节点守恒、编号与段首索引都正常"
+           : "自检失败：链表、节点计数或段首索引异常");
 }
 
 void onClick(int id) {
@@ -1215,7 +1339,7 @@ void onClick(int id) {
         case ID_EXPORT:    doExport(); break;
         case ID_RELOAD:    doReload(); break;
         case ID_SAVE:
-            if (a.db.save()) { logLine("手动保存"); msg("已保存"); }
+            if (a.db.save() && a.db.saveLoans()) { logLine("手动保存"); msg("已保存"); }
             else msg("保存失败");
             break;
         case ID_CHECK:     doCheck(); break;
@@ -1248,6 +1372,14 @@ void onClick(int id) {
             if (a.db.segLen < 5) a.db.segLen = 5;
             a.db.rebuildIdx();
             logLine("段长改为 " + num(a.db.segLen));
+            InvalidateRect(a.hwnd, NULL, TRUE);
+            break;
+        case ID_DAYS_UP:
+        case ID_DAYS_DOWN:
+            a.db.loanDays += (id == ID_DAYS_UP ? 5 : -5);
+            if (a.db.loanDays > 180) a.db.loanDays = 180;
+            if (a.db.loanDays < 10) a.db.loanDays = 10;
+            logLine("借期改为 " + num(a.db.loanDays) + " 天");
             InvalidateRect(a.hwnd, NULL, TRUE);
             break;
         default:
@@ -1391,6 +1523,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_CLOSE:
             a.db.save();
+            a.db.saveLoans();
             logLine("退出保存");
             DestroyWindow(hwnd);
             return 0;
@@ -1424,6 +1557,7 @@ int runApp(HINSTANCE hi) {
 
     a.db.init("data/books.csv");
     bool loaded = a.db.load();
+    bool loansOk = a.db.loadLoans();
     loadOps();
 
     WNDCLASSEXW wc;
@@ -1468,7 +1602,8 @@ int runApp(HINSTANCE hi) {
     setPage(0);
     applyListColors();
     refreshList();
-    if (!loaded) msg("数据文件校验失败，只载入了能解析的行");
+    if (!loaded) msg(loadFailText().c_str());
+    else if (!loansOk) msg("借阅记录校验失败，借链已清空");
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
@@ -1483,6 +1618,7 @@ int runApp(HINSTANCE hi) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (formBrush) DeleteObject(formBrush);
     DeleteObject(a.f12);
     DeleteObject(a.f14);
     DeleteObject(a.f16);
