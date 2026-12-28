@@ -649,7 +649,3 @@ bool Store::check() {
     }
     return true;
 }
-
-    }
-    return true;
-}
