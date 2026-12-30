@@ -1,5 +1,6 @@
 #include "app.h"
 #include "store.h"
+#include "validation.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -1109,51 +1110,30 @@ void makeFields(Field* f, const Book* b) {
         strncpy(f[2].value, "0", 127);
         strncpy(f[3].value, "0", 127);
         strncpy(f[4].value, "0", 127);
-        strncpy(f[5].value, "20261220", 127);
+        snprintf(f[5].value, sizeof(f[5].value), "%d", sysToday());
     }
 }
 
 // 表单校验：只认纯数字，免得 atoi 把字母当成 0 存进去
-bool digitsOnly(const char* s, int minLen, int maxLen) {
-    if (!s) return false;
-    int n = (int)strlen(s);
-    if (n < minLen || n > maxLen) return false;
-    for (int i = 0; i < n; ++i)
-        if (s[i] < '0' || s[i] > '9') return false;
-    return true;
-}
-
-bool validId(const char* s) {
-    return digitsOnly(s, 1, 9) && atoi(s) > 0;
-}
-
-bool validDate(const char* s) {
-    if (!digitsOnly(s, 8, 8)) return false;
-    int y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
-    int m = (s[4]-'0')*10 + (s[5]-'0');
-    int d = (s[6]-'0')*10 + (s[7]-'0');
-    static const int md[13] = { 0,31,28,31,30,31,30,31,31,30,31,30,31 };
-    if (y < 2000 || y > 2100 || m < 1 || m > 12) return false;
-    int maxd = md[m];
-    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) maxd = 29;
-    return d >= 1 && d <= maxd;
-}
-
-bool validCount(const char* s) {
-    return digitsOnly(s, 1, 6) && atoi(s) >= 0 && atoi(s) <= 100000;
-}
-
-void fieldsToBook(Field* f, Book& b) {
+bool fieldsToBook(const Field* f, Book& b) {
     memset(&b, 0, sizeof(b));
-    b.id = atoi(f[0].value);
+    if (!validation::parseId(f[0].value, b.id)) { msg("编号要填 1～9 位正整数"); return false; }
+    if (!f[1].value[0]) { msg("书名不能为空"); return false; }
+    if (strlen(f[4].value) > 6 || !validation::parseDigits(f[4].value, b.cnt) || b.cnt > 100000) {
+        msg("借阅次数要填 0～100000 的整数");
+        return false;
+    }
+    if (!validation::parseDate(f[5].value, b.date)) {
+        msg("入库日期须为 2000～2100 年间的真实日期，格式为 YYYYMMDD");
+        return false;
+    }
     strncpy(b.title, f[1].value, 63);
     b.title[63] = 0;
     int k = atoi(f[2].value);
     b.cat = (char)('A' + (k >= 0 && k < 6 ? k : 0));
     k = atoi(f[3].value);
     b.state = (k >= 0 && k < 4 ? k : 0);
-    b.cnt = atoi(f[4].value);
-    b.date = atoi(f[5].value);
+    return true;
 }
 
 void doNew() {
@@ -1161,11 +1141,11 @@ void doNew() {
     makeFields(f, 0);
     if (!showForm("新增图书", f, 6)) return;
     Book b;
-    fieldsToBook(f, b);
-    if (b.title[0] == 0) { msg("书名不能为空"); return; }
-    if (!validId(f[0].value)) { msg("编号要填 1~9 位正整数"); return; }
-    if (!validCount(f[4].value)) { msg("借阅次数要填 0~100000 的整数"); return; }
-    if (!validDate(f[5].value)) { msg("入库日期写成 YYYYMMDD，例如 20261225"); return; }
+    if (!fieldsToBook(f, b)) return;
+    if (a.db.find(b.id) != NIL || a.db.loanOf(b.id) != NIL) {
+        msg("书号已被书目或未还记录占用，请换一个");
+        return;
+    }
     int r = a.db.add(b);
     if (r < 0) { msg(r == -1 ? "编号已存在，请换一个" : "节点池满了，先删几本再试"); return; }
     std::ostringstream o;
@@ -1183,11 +1163,11 @@ void doEdit() {
     makeFields(f, &old);
     if (!showForm("编辑图书", f, 6)) return;
     Book b;
-    fieldsToBook(f, b);
-    if (b.title[0] == 0) { msg("书名不能为空"); return; }
-    if (!validId(f[0].value)) { msg("编号要填 1~9 位正整数"); return; }
-    if (!validCount(f[4].value)) { msg("借阅次数要填 0~100000 的整数"); return; }
-    if (!validDate(f[5].value)) { msg("入库日期写成 YYYYMMDD，例如 20261225"); return; }
+    if (!fieldsToBook(f, b)) return;
+    int q = a.db.loanOf(old.id);
+    if (q != NIL && b.id != old.id) { msg("图书未归还，不能修改书号"); return; }
+    if (q != NIL && b.date > a.db.loans[q].out) { msg("入库日期不能晚于借出日期"); return; }
+    if (b.id != old.id && a.db.loanOf(b.id) != NIL) { msg("新书号已有未还记录"); return; }
     if (!a.db.edit(old.id, b)) { msg("保存失败：编号已被别的书占用"); return; }
     logLine("修改 #" + num(b.id));
     redraw();
@@ -1209,17 +1189,31 @@ void doDel() {
     }
 }
 
+// 借出和归还共用格式校验，分别指出需要修正的字段。
+bool parseLoanFields(const Field* f, int& sid, int& bid, int& date) {
+    if (!validation::parseId(f[0].value, sid)) { msg("学号要填 1～9 位正整数，只能使用数字 0～9"); return false; }
+    if (!validation::parseId(f[1].value, bid)) { msg("书号要填 1～9 位正整数，只能使用数字 0～9"); return false; }
+    if (!validation::parseDate(f[2].value, date)) {
+        msg("日期须为 2000～2100 年间的真实日期，格式为 YYYYMMDD，例如 20240229");
+        return false;
+    }
+    return true;
+}
+
 void doLend() {
     Field f[3];
     memset(f, 0, sizeof(f));
     f[0].label = "学号"; f[1].label = "书号"; f[2].label = "日期（YYYYMMDD）";
-    strncpy(f[2].value, "20261220", 127);
+    snprintf(f[2].value, sizeof(f[2].value), "%d", sysToday());
     if (a.sel != NIL && a.sel >= 0 && a.sel < MAXN)
         snprintf(f[1].value, 128, "%d", a.db.pool[a.sel].b.id);
     if (!showForm("登记借出", f, 3)) return;
-    if (!validId(f[0].value) || !validId(f[1].value)) { msg("学号和书号都要填正整数"); return; }
-    if (!validDate(f[2].value)) { msg("借出日期写成 YYYYMMDD，例如 20261225"); return; }
-    int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
+    int sid, bid, d;
+    if (!parseLoanFields(f, sid, bid, d)) return;
+    int p = a.db.find(bid);
+    if (p == NIL) { msg("未找到该书号，请检查书号"); return; }
+    if (d < a.db.pool[p].b.date) { msg("借出日期不能早于入库日期"); return; }
+    if (a.db.loanOf(bid) != NIL) { msg("这本书已有未归还的记录"); return; }
     int r = a.db.lend(sid, bid, d);
     if (r == -5) {
         int q[64];
@@ -1250,8 +1244,8 @@ void doReturn() {
     Field f[3];
     memset(f, 0, sizeof(f));
     f[0].label = "学号"; f[1].label = "书号"; f[2].label = "归还日期（YYYYMMDD）";
-    strncpy(f[2].value, "20261221", 127);
-    if (a.selLoan != NIL && a.selLoan >= 0 && a.selLoan < MAXLOAN) {
+    snprintf(f[2].value, sizeof(f[2].value), "%d", sysToday());
+    if (a.page == 2 && a.selLoan >= 0 && a.selLoan < MAXLOAN) {
         snprintf(f[0].value, 128, "%d", a.db.loans[a.selLoan].sid);
         snprintf(f[1].value, 128, "%d", a.db.loans[a.selLoan].bid);
     } else if (a.sel != NIL && a.sel >= 0 && a.sel < MAXN) {
@@ -1260,9 +1254,12 @@ void doReturn() {
         if (q != NIL) snprintf(f[0].value, 128, "%d", a.db.loans[q].sid);
     }
     if (!showForm("登记归还", f, 3)) return;
-    if (!validId(f[0].value) || !validId(f[1].value)) { msg("学号和书号都要填正整数"); return; }
-    if (!validDate(f[2].value)) { msg("归还日期写成 YYYYMMDD，例如 20261225"); return; }
-    int sid = atoi(f[0].value), bid = atoi(f[1].value), d = atoi(f[2].value);
+    int sid, bid, d;
+    if (!parseLoanFields(f, sid, bid, d)) return;
+    int q = a.db.loanOf(bid);
+    if (q == NIL) { msg("该书号没有未归还的记录"); return; }
+    if (a.db.loans[q].sid != sid) { msg("学号与这本书的借阅记录不符"); return; }
+    if (d < a.db.loans[q].out) { msg("归还日期不能早于借出日期"); return; }
     if (!a.db.giveBack(sid, bid, d)) { msg("没找到未归还的记录，检查学号和书号"); return; }
     std::ostringstream o;
     o << "归还 #" << bid << " 由 " << sid;
