@@ -1599,8 +1599,64 @@ int runApp(HINSTANCE hi) {
     setPage(0);
     applyListColors();
     refreshList();
-    if (!loaded) msg(loadFailText().c_str());
-    else if (!loansOk) msg("借阅记录校验失败，借链已清空");
+    if (!loaded) {
+        msg(loadFailText().c_str());
+    } else if (!loansOk) {
+        msg("借阅记录校验失败，借链已清空");
+    } else {
+        // 借阅到期 / 逾期提醒
+        int today = sysToday();
+        int ovN = 0, upN = 0;
+        int ovQ[3], upQ[3];   // 各记前 3 条详情
+        for (int q = a.db.lhead; q != NIL; q = a.db.loans[q].next) {
+            if (a.db.loans[q].back) continue;
+            if (dateDays(a.db.loans[q].out) == 0) continue;
+            if (a.db.overdueDays(q, today) > 0) {
+                if (ovN < 3) ovQ[ovN] = q;
+                ++ovN;
+            } else {
+                int spent = dateDays(today) - dateDays(a.db.loans[q].out);
+                int remain = a.db.loanDays - spent;
+                if (remain >= 0 && remain <= 3) {
+                    if (upN < 3) upQ[upN] = q;
+                    ++upN;
+                }
+            }
+        }
+        if (ovN > 0 || upN > 0) {
+            std::ostringstream o;
+            if (ovN > 0) {
+                o << "已逾期 " << ovN << " 本：\n";
+                int lim = ovN < 3 ? ovN : 3;
+                for (int i = 0; i < lim; ++i) {
+                    int q = ovQ[i];
+                    o << "  书#" << a.db.loans[q].bid
+                      << "  学号 " << a.db.loans[q].sid
+                      << "  逾期 " << a.db.overdueDays(q, today) << " 天\n";
+                }
+                if (ovN > 3) o << "  … 还有 " << (ovN - 3) << " 本\n";
+                o << "\n";
+            }
+            if (upN > 0) {
+                o << "3 天内到期 " << upN << " 本：\n";
+                int lim = upN < 3 ? upN : 3;
+                for (int i = 0; i < lim; ++i) {
+                    int q = upQ[i];
+                    int remain = a.db.loanDays -
+                                 (dateDays(today) - dateDays(a.db.loans[q].out));
+                    o << "  书#" << a.db.loans[q].bid
+                      << "  学号 " << a.db.loans[q].sid << "  ";
+                    if (remain == 0) o << "今天到期\n";
+                    else o << "还剩 " << remain << " 天\n";
+                }
+                if (upN > 3) o << "  … 还有 " << (upN - 3) << " 本\n";
+            }
+            o << "\n请到「借阅」页处理。";
+            MessageBoxW(a.hwnd, toW(o.str().c_str()).c_str(),
+                        L"LinkLib · 借阅提醒",
+                        MB_OK | (ovN > 0 ? MB_ICONWARNING : MB_ICONINFORMATION));
+        }
+    }
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
