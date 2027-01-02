@@ -379,8 +379,9 @@ bool Store::loadLoans() {
     return true;
 }
 
+// 传完整路径则存到该路径；无参数时用与 books.csv 同目录的 loans.csv
 bool Store::saveLoans(const char* csv) {
-    std::string f = loansPathOf(csv ? csv : path);
+    std::string f = csv ? csv : loansPathOf(path);
     std::string tmp = f + ".tmp";
     std::ofstream out(tmp.c_str(), std::ios::trunc);
     if (!out) return false;

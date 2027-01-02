@@ -21,6 +21,7 @@ enum {
     ID_SEG_UP, ID_SEG_DOWN, ID_LOAN_NEW, ID_LOAN_BACK,
     ID_HELP_NEW, ID_HELP_CMDS, ID_SET_THEME,
     ID_DAYS_DOWN, ID_DAYS_UP,
+    ID_EXPORT_LOANS, 
     ID_ROW = 600
 };
 
@@ -346,6 +347,7 @@ void rebuildHot() {
         case 2:
             addHot({ c.x, c.y, 108, 32 }, ID_LOAN_NEW);
             addHot({ c.x + 118, c.y, 108, 32 }, ID_LOAN_BACK);
+            addHot({ c.x + c.w - 200, c.y, 100, 30 }, ID_EXPORT_LOANS);
             addHot({ c.x + c.w - 92, c.y, 84, 30 }, ID_EXPORT);
             for (int i = 0; i < 16 && gLoanList.y + 78 + i * 28 < gLoanList.y + gLoanList.h - 8; ++i)
                 addHot({ gLoanList.x, gLoanList.y + 78 + i * 28, gLoanList.w, 28 }, ID_ROW + i);
@@ -545,7 +547,8 @@ void drawBooks(HDC h) {
 void drawLoans(HDC h) {
     btn(h, ID_LOAN_NEW, "＋ 登记借出");
     btn(h, ID_LOAN_BACK, "归还选中");
-    btn(h, ID_EXPORT, "导出 CSV");
+    btn(h, ID_EXPORT_LOANS, "导出借阅"); 
+    btn(h, ID_EXPORT, "导出书目"); 
     card(h, gLoanList, "借还记录", "LOANS");
     const char* head[5] = { "学号", "书号", "借出日期", "归还日期", "状态" };
     int cw[5] = { 100, 100, 110, 110, 110 };
@@ -1291,6 +1294,29 @@ void doExport() {
     }
 }
 
+void doExportLoans() {
+    wchar_t buf[MAX_PATH];
+    buf[0] = 0;
+    OPENFILENAMEW ofn;
+    ZeroMemory(&ofn, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = a.hwnd;
+    ofn.lpstrFile = buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"CSV 文件 (*.csv)\0*.csv\0所有文件\0*.*\0";
+    ofn.lpstrTitle = L"导出借阅记录到 CSV";
+    ofn.lpstrDefExt = L"csv";
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT;
+    if (!GetSaveFileNameW(&ofn)) return;
+    std::string p = toU(buf);
+    if (a.db.saveLoans(p.c_str())) {
+        logLine("导出借阅记录到 " + p);
+        msg("导出成功");
+    } else {
+        msg("导出失败：路径不可写或文件正被别的程序占用");
+    }
+}
+
 std::string loadFailText() {
     if (a.db.loadErr == 1) return "数据文件条数对不上 #CHK，已载入能解析的行";
     if (a.db.loadErr == 2) return "数据文件编号之和对不上 #CHK，已载入能解析的行";
@@ -1333,8 +1359,9 @@ void onClick(int id) {
         case ID_LOAN_NEW:  doLend(); break;
         case ID_BACK:
         case ID_LOAN_BACK: doReturn(); break;
-        case ID_EXPORT:    doExport(); break;
-        case ID_RELOAD:    doReload(); break;
+        case ID_EXPORT:       doExport(); break;
+        case ID_EXPORT_LOANS: doExportLoans(); break;
+        case ID_RELOAD:       doReload(); break;
         case ID_SAVE:
             if (a.db.save() && a.db.saveLoans()) { logLine("手动保存"); msg("已保存"); }
             else msg("保存失败");
